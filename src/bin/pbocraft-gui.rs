@@ -239,13 +239,28 @@ impl PboGuiApp {
             self.set_status("Open a PBO file first.", true);
             return;
         };
-        let mut dlg = rfd::FileDialog::new().set_title("Select destination folder");
-        if let Some(parent) = opened.path.parent() {
+        let pbo_path = opened.path.clone();
+        let stem = pbo_path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "unpacked".to_string());
+        let parent = pbo_path.parent().map(|p| p.to_path_buf());
+        // rfd's Windows folder picker ignores set_file_name (build_pick_folder
+        // never calls it), so use a save dialog to prefill the destination
+        // folder name with the PBO file stem. The returned path is treated
+        // as a folder: unpack_pbo creates it when missing.
+        let mut dlg = rfd::FileDialog::new()
+            .set_title("Select destination folder")
+            .set_file_name(stem);
+        if let Some(parent) = parent {
             dlg = dlg.set_directory(parent);
         }
-        let Some(out) = dlg.pick_folder() else { return; };
+        let Some(out) = dlg.save_file() else { return; };
+        if out.is_file() {
+            self.set_status(format!("Destination is a file: {}", out.display()), true);
+            return;
+        }
 
-        let pbo_path = opened.path.clone();
         let out_dir = out.clone();
         let use_prefix = false;
         let (tx, rx) = mpsc::channel();
