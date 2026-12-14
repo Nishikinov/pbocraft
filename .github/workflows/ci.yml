@@ -1,0 +1,31 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # pboc/MakePbo cross-check is manual only; not run in CI.
+      - name: Test
+        run: cargo test --lib --test smoke
+
+  gui-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      # Default-feature tests do not compile either binary; guard both
+      # against bitrot (GUI code is behind --features gui).
+      - name: Build CLI
+        run: cargo build --release
+      - name: Check GUI
+        run: cargo check --features gui --bin pbocraft-gui

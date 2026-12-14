@@ -1,0 +1,56 @@
+[package]
+name = "pbocraft"
+version = "0.1.0"
+edition = "2024"
+description = "High-performance Arma 3 PBO pack/unpack tool"
+license = "MIT"
+keywords = ["arma3", "pbo", "packer", "lzss", "cli"]
+categories = ["command-line-utilities", "compression"]
+rust-version = "1.85"
+readme = "README.md"
+repository = "https://github.com/Nishikinov/pbocraft"
+homepage = "https://github.com/Nishikinov/pbocraft"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+indexmap = "2"
+memmap2 = "0.9"
+rayon = "1.10"
+sha1 = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+walkdir = "2"
+crossbeam-channel = "0.5"
+mimalloc = { version = "0.1", default-features = false }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"], optional = true }
+rfd = { version = "0.15", optional = true }
+egui_extras = { version = "0.31", optional = true }
+image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+
+[features]
+default = []
+gui = ["dep:eframe", "dep:rfd", "dep:egui_extras", "dep:image"]
+
+[[bin]]
+name = "pbocraft"
+path = "src/main.rs"
+
+[[bin]]
+name = "pbocraft-gui"
+path = "src/bin/pbocraft-gui.rs"
+required-features = ["gui"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+opt-level = 3
+
+[profile.bench]
+inherits = "release"
+debug = true
+
+
