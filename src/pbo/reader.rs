@@ -1,5 +1,5 @@
 use crate::lzss::decompress_lzss_slice;
-use crate::pbo::entry::{Entry, EntryHeader};
+use crate::pbo::entry::{decode_cstring, Entry, EntryHeader};
 use crate::pbo::error::{PboError, Result};
 use indexmap::IndexMap;
 use memmap2::Mmap;
@@ -334,7 +334,7 @@ fn read_cstr(data: &[u8], pos: &mut usize) -> Result<String> {
     let rel = data[start..].iter().position(|&b| b == 0).ok_or(PboError::Invalid("unterminated cstring"))?;
     let end = start + rel;
     *pos = end + 1;
-    String::from_utf8(data[start..end].to_vec()).map_err(|_| PboError::Invalid("invalid utf8 in cstring"))
+    Ok(decode_cstring(&data[start..end]))
 }
 
 fn read_slice_u32(data: &[u8], pos: &mut usize) -> Result<u32> {
@@ -619,6 +619,42 @@ mod tests {
         assert_eq!(pbo.entries[0].filename(), "file.txt");
         let content = pbo.entry_data(&pbo.entries[0]).unwrap();
         assert_eq!(content, b"hello");
+    }
+
+    #[test]
+    fn parses_cp1251_header_strings() {
+        // Arma tools store header strings in ANSI, not UTF-8: CP1251 here.
+        let product = b"\xCF\xF0\xEE\xE4\xF3\xEA\xF2"; // "Продукт"
+        let filename = b"Equipment\\\xD1\xED\xE0\xF0\xFF\xE4\xFB.sqf"; // "Equipment\Снаряды.sqf"
+        let mut out = Vec::new();
+        out.push(0);
+        out.extend_from_slice(b"sreV");
+        out.extend_from_slice(&[0u8; 16]);
+        out.extend_from_slice(b"product\0");
+        out.extend_from_slice(product);
+        out.push(0);
+        out.push(0); // properties terminator
+        out.extend_from_slice(filename);
+        out.push(0);
+        out.extend_from_slice(&[0, 0, 0, 0]);
+        out.extend_from_slice(&5u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&5u32.to_le_bytes());
+        out.push(0);
+        out.extend_from_slice(ZERO_MIME);
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(b"hello");
+        let data = finalize_pbo(out);
+
+        let pbo = PboFile::from_backing(Backing::Buf(data)).unwrap();
+        assert_eq!(pbo.properties.get("product").unwrap(), "Продукт");
+        assert_eq!(pbo.entries.len(), 1);
+        assert_eq!(pbo.entries[0].filename(), "Equipment\\Снаряды.sqf");
+        assert_eq!(pbo.entry_data(&pbo.entries[0]).unwrap(), b"hello");
     }
 
     #[test]

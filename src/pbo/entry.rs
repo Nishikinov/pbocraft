@@ -1,4 +1,4 @@
-use crate::pbo::error::{PboError, Result};
+use crate::pbo::error::Result;
 use std::io::{Read, Write};
 
 pub const COMPRESSION_MAGIC: &[u8; 4] = b"srpC";
@@ -79,6 +79,26 @@ impl Entry {
     }
 }
 
+/// Decodes a NUL-terminated PBO header string.
+///
+/// Header strings are byte strings and are not guaranteed to be UTF-8: Arma
+/// tools write them in the author's ANSI code page (CP1251 for missions from
+/// Russian authors). Valid UTF-8 is kept as-is; anything else is decoded as
+/// Windows-1251, with lossy UTF-8 as the last resort.
+pub fn decode_cstring(raw: &[u8]) -> String {
+    match std::str::from_utf8(raw) {
+        Ok(s) => s.to_owned(),
+        Err(_) => {
+            let (decoded, had_errors) = encoding_rs::WINDOWS_1251.decode_without_bom_handling(raw);
+            if had_errors {
+                String::from_utf8_lossy(raw).into_owned()
+            } else {
+                decoded.into_owned()
+            }
+        }
+    }
+}
+
 pub fn read_cstring<R: Read>(r: &mut R) -> Result<String> {
     let mut buf = Vec::with_capacity(64);
     let mut b = [0u8; 1];
@@ -89,7 +109,7 @@ pub fn read_cstring<R: Read>(r: &mut R) -> Result<String> {
         }
         buf.push(b[0]);
     }
-    String::from_utf8(buf).map_err(|_| PboError::Invalid("invalid utf8 in cstring"))
+    Ok(decode_cstring(&buf))
 }
 
 pub fn write_cstring<W: Write>(w: &mut W, s: &str) -> Result<()> {
@@ -113,4 +133,15 @@ pub fn read_u8<R: Read>(r: &mut R) -> Result<u8> {
     let mut b = [0u8; 1];
     r.read_exact(&mut b)?;
     Ok(b[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_cstring;
+
+    #[test]
+    fn decodes_utf8_and_cp1251() {
+        assert_eq!(decode_cstring("Снаряды".as_bytes()), "Снаряды");
+        assert_eq!(decode_cstring(b"\xD1\xED\xE0\xF0\xFF\xE4\xFB"), "Снаряды");
+    }
 }
